@@ -7,15 +7,11 @@ exports.getAll = async (req, res) => {
     const { User } = require('../models');
     const requester = await User.findByPk(req.userId);
     
-    // Build query conditions
     let whereClause = {};
     
-    // Teachers only see their assigned classes
     if (requester?.role === 'teacher') {
       whereClause.teacher_id = req.userId;
     }
-    // Students see all classes (but will only access enrolled ones)
-    // Admins see all classes
     
     const classes = await Class.findAll({
       where: whereClause,
@@ -31,7 +27,6 @@ exports.getAll = async (req, res) => {
       const studentCount = await Enrollment.count({ where: { class_id: c.id } });
       const classData = c.toJSON();
       
-      // Only hide join_code from students (teachers and admins can see it)
       if (requester?.role === 'student') {
         delete classData.join_code;
       }
@@ -99,9 +94,9 @@ exports.getById = async (req, res) => {
     });
     if (!cls) return res.status(404).json({ message: 'Not found' });
     
-    // Check access permissions
+    
     if (requester?.role === 'student') {
-      // Students must enroll and then join with code before viewing details
+      
       const enrollment = await Enrollment.findOne({
         where: { student_id: req.userId, class_id: cls.id }
       });
@@ -113,7 +108,7 @@ exports.getById = async (req, res) => {
     }
     
     const classData = cls.toJSON();
-    // Only hide join_code from students (teachers and admins can see it)
+    
     if (requester?.role === 'student') {
       delete classData.join_code;
     }
@@ -158,7 +153,7 @@ exports.joinByCode = async (req, res) => {
       return res.status(400).json({ message: 'Already joined this class' });
     }
     
-    // Check enrollment limit (30 students max)
+    
     const enrollmentCount = await Enrollment.count({ where: { class_id: cls.id } });
     if (enrollmentCount >= MAX_CLASS_SIZE) {
       return res.status(400).json({ message: `Class is full (maximum ${MAX_CLASS_SIZE} students)` });
@@ -166,7 +161,7 @@ exports.joinByCode = async (req, res) => {
 
     await enrollment.update({ joined_at: new Date() });
     
-    // Remove join_code from response for students
+    
     const classData = cls.toJSON();
     delete classData.join_code;
     

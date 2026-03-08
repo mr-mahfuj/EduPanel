@@ -53,7 +53,7 @@ exports.getAll = async (req, res) => {
       return res.json(enrollments);
     }
 
-    // For pagination with nested includes, we need to count distinct enrollment IDs
+    
     const result = await Enrollment.findAndCountAll({
       ...queryOptions,
       limit,
@@ -128,7 +128,7 @@ exports.enroll = async (req, res) => {
     const existing = await Enrollment.findOne({ where: { student_id: req.userId, class_id } });
     if (existing) return res.status(400).json({ message: 'Already enrolled' });
     
-    // Check enrollment limit (30 students max)
+    
     const enrollmentCount = await Enrollment.count({ where: { class_id } });
     if (enrollmentCount >= MAX_CLASS_SIZE) {
       return res.status(400).json({ message: `Class is full (maximum ${MAX_CLASS_SIZE} students)` });
