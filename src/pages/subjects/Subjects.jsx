@@ -9,6 +9,10 @@ export default function Subjects() {
   const [teachers, setTeachers] = useState([]);
   const [search, setSearch] = useState("");
   const [filterDept, setFilterDept] = useState("");
+  const [page, setPage] = useState(1);
+  const [limit] = useState(10);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalRows, setTotalRows] = useState(0);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ code: "", name: "", description: "", department_id: "", teacher_id: "" });
   const [loading, setLoading] = useState(true);
@@ -17,15 +21,39 @@ export default function Subjects() {
   const isAdmin = loggedUser.role === "admin";
 
   useEffect(() => {
-    loadSubjects();
     loadDepartments();
     loadTeachers();
   }, []);
 
+  useEffect(() => {
+    loadSubjects();
+  }, [page, search, filterDept]);
+
   async function loadSubjects() {
+    setLoading(true);
     try {
-      const data = await apiGet("/api/subjects");
-      setSubjects(data);
+      const params = new URLSearchParams({
+        page: String(page),
+        limit: String(limit)
+      });
+      if (search.trim()) {
+        params.set("search", search.trim());
+      }
+      if (filterDept) {
+        params.set("department_id", filterDept);
+      }
+
+      const data = await apiGet(`/api/subjects?${params.toString()}`);
+
+      if (Array.isArray(data)) {
+        setSubjects(data);
+        setTotalRows(data.length);
+        setTotalPages(Math.max(1, Math.ceil(data.length / limit)));
+      } else {
+        setSubjects(data.data || []);
+        setTotalRows(data.pagination?.total || 0);
+        setTotalPages(data.pagination?.totalPages || 1);
+      }
     } catch (err) {
       console.error(err);
     } finally {
@@ -61,18 +89,12 @@ export default function Subjects() {
     if (data.id) {
       setShowForm(false);
       setForm({ code: "", name: "", description: "", department_id: "", teacher_id: "" });
+      setPage(1);
       loadSubjects();
     } else {
       alert(data.message || "Failed to create");
     }
   }
-
-  const filtered = subjects.filter(s => {
-    const matchSearch = s.name.toLowerCase().includes(search.toLowerCase()) ||
-      s.code.toLowerCase().includes(search.toLowerCase());
-    const matchDept = filterDept ? s.department_id === parseInt(filterDept) : true;
-    return matchSearch && matchDept;
-  });
 
   return (
     <div>
@@ -84,14 +106,20 @@ export default function Subjects() {
             <input
               placeholder="Search by name..."
               value={search}
-              onChange={e => setSearch(e.target.value)}
+              onChange={e => {
+                setPage(1);
+                setSearch(e.target.value);
+              }}
             />
           </div>
           <select
             className="form-input"
             style={{ width: 180, marginBottom: 0 }}
             value={filterDept}
-            onChange={e => setFilterDept(e.target.value)}
+            onChange={e => {
+              setPage(1);
+              setFilterDept(e.target.value);
+            }}
           >
             <option value="">All Departments</option>
             {departments.map(d => (
@@ -170,9 +198,9 @@ export default function Subjects() {
           <tbody>
             {loading ? (
               <tr><td colSpan={6} style={{ textAlign: "center", color: "var(--text-muted)" }}>Loading...</td></tr>
-            ) : filtered.length === 0 ? (
+            ) : subjects.length === 0 ? (
               <tr><td colSpan={6} style={{ textAlign: "center", color: "var(--text-muted)" }}>No subjects found</td></tr>
-            ) : filtered.map(s => (
+            ) : subjects.map(s => (
               <tr key={s.id}>
                 <td><span className="badge">{s.code}</span></td>
                 <td style={{ fontWeight: 500 }}>{s.name}</td>
@@ -206,10 +234,25 @@ export default function Subjects() {
 
       {}
       <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", marginTop: 16, gap: 8, fontSize: "0.85rem", color: "var(--text-muted)" }}>
-        <span>Rows per page: 10</span>
-        <span>Page 1 of {Math.ceil(filtered.length / 10) || 1}</span>
-        <button className="btn btn-outline" style={{ padding: "4px 10px" }}>‹</button>
-        <button className="btn btn-outline" style={{ padding: "4px 10px" }}>›</button>
+        <span>Rows per page: {limit}</span>
+        <span>{totalRows} total</span>
+        <span>Page {page} of {totalPages}</span>
+        <button
+          className="btn btn-outline"
+          style={{ padding: "4px 10px" }}
+          disabled={page <= 1 || loading}
+          onClick={() => setPage(prev => Math.max(1, prev - 1))}
+        >
+          ‹
+        </button>
+        <button
+          className="btn btn-outline"
+          style={{ padding: "4px 10px" }}
+          disabled={page >= totalPages || loading}
+          onClick={() => setPage(prev => Math.min(totalPages, prev + 1))}
+        >
+          ›
+        </button>
       </div>
     </div>
   );

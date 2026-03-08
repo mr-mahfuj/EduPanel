@@ -3,10 +3,21 @@ const { Op } = require('sequelize');
 
 const MAX_CLASS_SIZE = 30;
 
+function parsePositiveInt(value, fallback) {
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
 exports.getAll = async (req, res) => {
   try {
     const requester = await User.findByPk(req.userId);
     if (!requester) return res.status(404).json({ message: 'User not found' });
+
+    const page = parsePositiveInt(req.query.page, 1);
+    const limit = parsePositiveInt(req.query.limit, 10);
+    const offset = (page - 1) * limit;
+    const search = (req.query.search || '').trim();
+    const usePagination = req.query.page !== undefined || req.query.limit !== undefined;
 
     const whereClause = {};
 
@@ -14,7 +25,17 @@ exports.getAll = async (req, res) => {
       whereClause.student_id = req.userId;
     }
 
-    const enrollments = await Enrollment.findAll({
+    if (search) {
+      whereClause[Op.or] = [
+        { '$User.name$': { [Op.like]: `%${search}%` } },
+        { '$User.email$': { [Op.like]: `%${search}%` } },
+        { '$Class.name$': { [Op.like]: `%${search}%` } },
+        { '$Class.Subject.name$': { [Op.like]: `%${search}%` } },
+        { '$Class.Subject.code$': { [Op.like]: `%${search}%` } }
+      ];
+    }
+
+    const queryOptions = {
       where: whereClause,
       include: [
         { model: User, attributes: ['id', 'name', 'email'] },
@@ -25,9 +46,36 @@ exports.getAll = async (req, res) => {
         }
       ],
       order: [['createdAt', 'DESC']]
+    };
+
+    if (!usePagination) {
+      const enrollments = await Enrollment.findAll(queryOptions);
+      return res.json(enrollments);
+    }
+
+    // For pagination with nested includes, we need to count distinct enrollment IDs
+    const result = await Enrollment.findAndCountAll({
+      ...queryOptions,
+      limit,
+      offset,
+      distinct: true,
+      col: 'id',
+      subQuery: false
     });
-    res.json(enrollments);
+
+    const totalPages = Math.max(1, Math.ceil(result.count / limit));
+
+    res.json({
+      data: result.rows,
+      pagination: {
+        page,
+        limit,
+        total: result.count,
+        totalPages
+      }
+    });
   } catch (err) {
+    console.error('Enrollment getAll error:', err);
     res.status(500).json({ message: err.message });
   }
 };

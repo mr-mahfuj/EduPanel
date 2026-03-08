@@ -1,15 +1,66 @@
 const { Subject, Department, User } = require('../models');
+const { Op } = require('sequelize');
+
+function parsePositiveInt(value, fallback) {
+  const parsed = Number.parseInt(value, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
 
 exports.getAll = async (req, res) => {
   try {
-    const subjects = await Subject.findAll({
+    const page = parsePositiveInt(req.query.page, 1);
+    const limit = parsePositiveInt(req.query.limit, 10);
+    const offset = (page - 1) * limit;
+    const search = (req.query.search || '').trim();
+    const departmentId = parsePositiveInt(req.query.department_id, null);
+    const usePagination = req.query.page !== undefined || req.query.limit !== undefined;
+
+    const whereClause = {};
+
+    if (search) {
+      whereClause[Op.or] = [
+        { name: { [Op.like]: `%${search}%` } },
+        { code: { [Op.like]: `%${search}%` } },
+        { description: { [Op.like]: `%${search}%` } }
+      ];
+    }
+
+    if (departmentId) {
+      whereClause.department_id = departmentId;
+    }
+
+    const queryOptions = {
+      where: whereClause,
       include: [
         { model: Department, attributes: ['id', 'name', 'code'] },
         { model: User, attributes: ['id', 'name', 'email'] }
       ],
       order: [['createdAt', 'DESC']]
+    };
+
+    if (!usePagination) {
+      const subjects = await Subject.findAll(queryOptions);
+      return res.json(subjects);
+    }
+
+    const { rows, count } = await Subject.findAndCountAll({
+      ...queryOptions,
+      limit,
+      offset,
+      distinct: true
     });
-    res.json(subjects);
+
+    const totalPages = Math.max(1, Math.ceil(count / limit));
+
+    res.json({
+      data: rows,
+      pagination: {
+        page,
+        limit,
+        total: count,
+        totalPages
+      }
+    });
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
